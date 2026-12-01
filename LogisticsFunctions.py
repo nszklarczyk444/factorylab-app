@@ -2,6 +2,7 @@ import streamlit as st
 from pymongo import MongoClient
 from streamlit_autorefresh import st_autorefresh
 import pandas as pd
+from Round1Functions import ROUND1, queue_order_for_ws1, render_boxes
 
 quantities = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 game2_label = ""
@@ -60,7 +61,7 @@ def fetch_order_info():
         st.button(f"Queue: {count}", type="primary")
 
     with st.container(border=True):
-        if game_phase == "Game 1":
+        if game_phase in ("Game 1", ROUND1):
             st.write(f':blue[Next order to pick: ] {id_game1}')
 
         if game_phase == "Game 2":
@@ -87,7 +88,7 @@ def handle_buttons(game_phase, id_game1, id_game2):
             if st.session_state.logistics_picking_in_progress:
                 return id_game1
 
-            if game_phase == "Game 1":
+            if game_phase in ("Game 1", ROUND1):
                 orders = collection19.find({"Order Number": id_game1})
                 quantities = [0] * 13
                 for order in orders:
@@ -176,6 +177,37 @@ def handle_buttons(game_phase, id_game1, id_game2):
 
                 st.session_state.logistics_picking_in_progress = False
 
+            if game_phase == ROUND1:
+                # Round 1: Box 1 is delivered to WS1 and Box 2 to WS2; the order enters the WS1 queue.
+                quantities = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+                search = collection19.find_one()
+
+                if search:
+                    id_game1 = search["Order Number"]
+                    id_game2 = search["Order Line"]
+
+                else:
+                    id_game1 = "Waiting"
+                    id_game2 = "Waiting"
+                st_autorefresh(limit=2, key=f"round1_{id_game1}")
+
+                numbers_list = st.session_state.logistics_game1_pending_numbers or []
+
+                for number in numbers_list:
+                    rows = list(collection20.find({'Number': number},
+                                                  {'_id': 0, 'Number': 1,
+                                                   'Order Line': 1, 'Reference': 1, 'Delivery date': 1,
+                                                   'Description': 1, 'Model': 1, 'Quantity': 1,
+                                                   'Color': 1, 'Dimensions': 1}))
+                    queue_order_for_ws1(number, rows)
+                    collection20.delete_one({"Number": number})
+                    collection23.delete_one({"Number": number})
+
+                st.session_state.logistics_game1_pending_numbers = []
+
+                st.session_state.logistics_picking_in_progress = False
+
             if game_phase == "Game 2":
                 quantities = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
@@ -221,7 +253,7 @@ def display_images(game_phase):
         st.caption(f"Waiting for the next order to pick.")
 
     else:
-        if game_phase == "Game 1":
+        if game_phase in ("Game 1", ROUND1):
             st.caption(f"The order being picked is: {game1_label}")
 
             numbers_list = []
@@ -310,6 +342,12 @@ def display_images(game_phase):
                                  'Dimensions': "Dimensions"
                              },
                              hide_index=True)
+
+    if game_phase == ROUND1:
+        # Round 1: show the two boxes (Box 1 -> WS1, Box 2 -> WS2) with their destination.
+        if any(quantities):
+            render_boxes(quantities)
+        return
 
     images = [
         'barrel.png', 'bearing_cap.png', 'push_L_fitting.png',

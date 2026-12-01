@@ -1,7 +1,13 @@
 from AssemblyFunctions import *
+from Round1Functions import is_round1_active, round1_station_page
 
 
 def assembly_page(station_id='Assembly1'):
+    if is_round1_active():
+        # Round 1: Assembly1 works as WS1 and Assembly2 as WS2 (serial assembly).
+        round1_station_page(station_id)
+        return
+
     st.title(f'{station_id} process', help='''
         \n **Note:** Ensure that each step is completed with precision for proper assembly.
         \n If you encounter any issues or have questions, talk with your teammates or call the instructor. ''')

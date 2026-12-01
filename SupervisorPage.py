@@ -4,6 +4,7 @@ from streamlit_autorefresh import st_autorefresh
 from OrderThread import *
 from SupervisorFunctions import *
 from ProductionPlanningFunctions import *
+from Round1Functions import PHASE_OPTIONS, phase_label
 import datetime
 
 width1 = 320
@@ -107,13 +108,17 @@ def supervisor_page():
         Select the values for them to be accurate with the reality.''')
 
         initial_game_option = get_selected_game_phase()
-        options = ("Game 1", "Game 2")
+        # Stored values: "Round 1", "Game 1" (shown as Round 2), "Game 2" (shown as Round 3).
+        options = PHASE_OPTIONS
 
-        initial_index = options.index(initial_game_option) if initial_game_option in options else 0
+        # Without a stored phase the default stays "Game 1" (Round 2), as before.
+        initial_index = options.index(initial_game_option) if initial_game_option in options \
+            else options.index("Game 1")
 
-        game_option = st.selectbox(label=':blue[Select the game phase in order to proceed]',
+        game_option = st.selectbox(label=':blue[Select the round in order to proceed]',
                                    options=options, key='game_options', index=initial_index,
-                                   placeholder="Choose the game phase")
+                                   format_func=phase_label,
+                                   placeholder="Choose the round")
         game_phase_config(game_option)
 
         c1, c2, c3, c4 = st.columns(4)
@@ -151,6 +156,7 @@ def supervisor_page():
                 db['SaveOrdersLogistics'].drop()
                 db['DelayedOrders'].drop()
                 db['FlowProcessKPI'].drop()
+                db['Round1Flow'].drop()
 
         with c1:
             create_orders_button = st.button('Start game', key='create_orders', type='primary',
@@ -205,8 +211,8 @@ def supervisor_page():
 
         with c2:
             selected_game = get_selected_game_phase()
-            if selected_game == "Game 1":
-                # In Game 1, delivered KPI should represent dispatched cylinders, not order count.
+            if selected_game in ("Game 1", "Round 1"):
+                # In Game 1 (and Round 1), delivered KPI should represent dispatched cylinders, not order count.
                 total_orders = 0
                 for order in collection7.find({}, {'_id': 0, 'Quantity': 1}):
                     quantity = order.get('Quantity', 0)

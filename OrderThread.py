@@ -46,7 +46,8 @@ def read_orders_from_csv(round_start):
     order_entries = []
 
     for document in cursor:
-        if document['Game Phase'] == "Game 1":
+        # Round 1 releases whole orders exactly like Round 2 ("Game 1").
+        if document['Game Phase'] in ("Game 1", "Round 1"):
             with file_path.open(mode='r') as file:
                 csv_reader = csv.DictReader(file)
                 for row in csv_reader:
@@ -132,6 +133,7 @@ def run():
         collection25.drop()
         collection26.drop()
         db['qualityReworkTracking'].drop()
+        db['Round1Flow'].drop()
 
         order_entries = read_orders_from_csv(round_start)
 
