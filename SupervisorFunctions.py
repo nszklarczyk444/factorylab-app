@@ -650,14 +650,20 @@ def orders_distribution_plot(width_plot):
 
     bar_colors = ['rgb(166, 58, 80)', 'rgb(49, 90, 146)', 'rgb(219, 173, 106)', 'rgb(21, 96, 100)']
 
+    # Serial assembly WS1 -> WS2 in every round; Round 1 also has the transport WS1 -> WS2 by logistics.
+    from AssemblyFlowFunctions import station_counts
+    flow_counts = station_counts()
     if get_selected_game_phase() == 'Round 1':
-        # Round 1 also shows the serial assembly: WS1, transport WS1 -> WS2 and WS2.
-        from Round1Functions import round1_station_counts
-        r1 = round1_station_counts()
         df = {'Workstation': ['Production', 'Logistics', 'WS1', 'Transport', 'WS2', 'Quality', 'Expedition'],
-              'Quantity': [production_orders, logistics_orders, r1['WS1'], r1['Transport'], r1['WS2'],
-                           quality_orders, expedition_orders]}
+              'Quantity': [production_orders, logistics_orders, flow_counts['WS1'], flow_counts['Transport'],
+                           flow_counts['WS2'], quality_orders, expedition_orders]}
         bar_colors = ['rgb(166, 58, 80)', 'rgb(49, 90, 146)', 'rgb(120, 94, 160)', 'rgb(150, 150, 150)',
+                      'rgb(80, 140, 170)', 'rgb(219, 173, 106)', 'rgb(21, 96, 100)']
+    else:
+        df = {'Workstation': ['Production', 'Logistics', 'WS1', 'WS2', 'Quality', 'Expedition'],
+              'Quantity': [production_orders, logistics_orders, flow_counts['WS1'], flow_counts['WS2'],
+                           quality_orders, expedition_orders]}
+        bar_colors = ['rgb(166, 58, 80)', 'rgb(49, 90, 146)', 'rgb(120, 94, 160)',
                       'rgb(80, 140, 170)', 'rgb(219, 173, 106)', 'rgb(21, 96, 100)']
     fig = px.bar(df, x='Workstation', y='Quantity', orientation='v',
                  title='Workstations order distribution', color='Workstation',

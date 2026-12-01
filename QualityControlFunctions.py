@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 from pymongo import MongoClient
 from streamlit_autorefresh import st_autorefresh
+from AssemblyFlowFunctions import send_back_for_rework
 
 client = MongoClient("mongodb://localhost:27017/")
 db = client['local']
@@ -95,7 +96,7 @@ def approved_quality_order(db, order_number):
         clear_rework_tracking(order_number['Order Line'])
 
 
-def disapproved_quality_order(db, order_number, game_phase):
+def disapproved_quality_order(db, order_number, game_phase, error_station=None):
     collection5.insert_one({'Number': order_number['Number'], 'Order Line': order_number['Order Line'],
                             'Reference': order_number['Reference'], 'Delivery date': order_number['Delivery date'],
                             'Description': order_number['Description'], 'Model': order_number['Model'],
@@ -105,7 +106,8 @@ def disapproved_quality_order(db, order_number, game_phase):
     increment_disapproval_count(order_number['Order Line'])
 
     if game_phase == "Game 2":
-        send_to_assembly(order_number)
+        # Round 3: back to the station that made the error (WS1 or WS2), front of its queue.
+        send_back_for_rework(order_number, error_station or 'WS1')
 
 
 def quality_checks():
@@ -231,8 +233,16 @@ def quality_checks():
                     else:
                         st.session_state.running = False
 
+                    error_station = None
+                    if get_game_phase() == "Game 2":
+                        # Round 3: the cylinder goes back to the station that made the error.
+                        error_station = st.radio("Error made at", options=['WS1', 'WS2'], index=None,
+                                                 horizontal=True,
+                                                 key=f"error_station{quality_order['Order Line']}")
+
                     disapprove = st.button('Disapprove', key=f"button_disapprove{quality_order['Order Line']}",
-                                           disabled=st.session_state.running)
+                                           disabled=st.session_state.running or (
+                                               get_game_phase() == "Game 2" and error_station is None))
                     st.markdown(
                         """
                         <style>
@@ -287,11 +297,11 @@ def quality_checks():
 
                     if disapprove:
                         game_phase = get_game_phase()
-                        disapproved_quality_order(db, quality_order, game_phase)
+                        disapproved_quality_order(db, quality_order, game_phase, error_station)
 
                         if game_phase == "Game 2":
                             delete_quality_order(db, quality_order)
-                            st.toast(f"Order number {quality_order['Order Line']} has been disapproved — sent back to Assembly", icon='✖️')
+                            st.toast(f"Order number {quality_order['Order Line']} has been disapproved — sent back to {error_station}", icon='✖️')
                         else:
                             st.toast(f"Order number {quality_order['Order Line']} has been disapproved — awaiting rework", icon='✖️')
 

@@ -8,7 +8,8 @@ from Assembly2Page import *
 from SignUp import *
 from LogisticsPage import *
 from QualityControlFunctions import get_game_phase
-from Round1Functions import ROUND1, STATION_NAMES
+from AssemblyFlowFunctions import STATION_NAMES
+from ProductionTrajectoryPage import production_trajectory_page
 
 import time
 
@@ -105,9 +106,8 @@ def website():
                         "Production trajectory": "graph-up"
                     }
 
-                    # In Round 1 the Assembly1/Assembly2 entries are shown as WS1/WS2.
-                    menu_names = STATION_NAMES if get_game_phase() == ROUND1 else {}
-                    menu_options = [menu_names.get(option, option) for option in permission]
+                    # In every round the Assembly1/Assembly2 entries are shown as WS1/WS2.
+                    menu_options = [STATION_NAMES.get(option, option) for option in permission]
 
                     selected_label = option_menu(
                         menu_title="Main Menu",
@@ -136,6 +136,10 @@ def website():
                 if selected == "Assembly2":
                     st_autorefresh(limit=600, interval=10000, key='assembly2')
                     assembly2_page()
+
+                if selected == "Production trajectory":
+                    st_autorefresh(limit=600, interval=10000, key='trajectory')
+                    production_trajectory_page()
 
                 if selected == "Logistics operator":
                     st_autorefresh(limit=600, interval=10000, key='logistics')

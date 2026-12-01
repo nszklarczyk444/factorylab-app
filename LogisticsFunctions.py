@@ -2,7 +2,7 @@ import streamlit as st
 from pymongo import MongoClient
 from streamlit_autorefresh import st_autorefresh
 import pandas as pd
-from Round1Functions import ROUND1, queue_order_for_ws1, render_boxes
+from AssemblyFlowFunctions import ROUND1, queue_for_ws1, render_boxes
 
 quantities = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 game2_label = ""
@@ -166,10 +166,8 @@ def handle_buttons(game_phase, id_game1, id_game2):
                                                            'Description': 1, 'Model': 1, 'Quantity': 1,
                                                            'Color': 1, 'Dimensions': 1})
 
-                    for doc in find_for_assembly:
-                        doc['priority'] = 1
-                        collection21.insert_one(doc)
-                        collection22.insert_one(doc)
+                    # Whole order goes to the WS1 queue (serial assembly WS1 -> WS2).
+                    queue_for_ws1(game_phase, number, list(find_for_assembly))
                     collection20.delete_one({"Number": number})
                     collection23.delete_one({"Number": number})
 
@@ -200,7 +198,7 @@ def handle_buttons(game_phase, id_game1, id_game2):
                                                    'Order Line': 1, 'Reference': 1, 'Delivery date': 1,
                                                    'Description': 1, 'Model': 1, 'Quantity': 1,
                                                    'Color': 1, 'Dimensions': 1}))
-                    queue_order_for_ws1(number, rows)
+                    queue_for_ws1(ROUND1, number, rows)
                     collection20.delete_one({"Number": number})
                     collection23.delete_one({"Number": number})
 
@@ -232,10 +230,9 @@ def handle_buttons(game_phase, id_game1, id_game2):
                                                                'Description': 1, 'Model': 1, 'Quantity': 1, 'Color': 1,
                                                                'Dimensions': 1})
 
+                    # One cylinder (order line) goes to the WS1 queue (serial assembly WS1 -> WS2).
                     if find_for_assembly:
-                        find_for_assembly['priority'] = 1
-                        collection21.insert_one(find_for_assembly)
-                    collection22.insert_one(find_for_assembly)
+                        queue_for_ws1(game_phase, number, [find_for_assembly])
                     collection20.delete_one({"Order Line": number})
                     collection23.delete_one({"Order Line": number})
 

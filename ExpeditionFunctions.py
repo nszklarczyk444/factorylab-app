@@ -4,6 +4,7 @@ from pymongo import MongoClient
 from streamlit_autorefresh import st_autorefresh
 from datetime import datetime
 from SupervisorFunctions import cumulative_finished_orders
+from KPIFunctions import log_dispatch
 
 
 
@@ -90,6 +91,7 @@ def display_tables_expedition():
                     confirm = st.button('Dispatch', key=f"button_ship{expedition_order['Order Line']}",
                                         type='primary')
                     if confirm:
+                        log_dispatch(expedition_order)
                         concluded_orders(db, expedition_order)
                         insert_confirmation_data(expedition_order['Number'])
                         delete_expedition_order(db, expedition_order['Number'])

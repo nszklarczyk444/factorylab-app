@@ -4,7 +4,7 @@ from streamlit_autorefresh import st_autorefresh
 from OrderThread import *
 from SupervisorFunctions import *
 from ProductionPlanningFunctions import *
-from Round1Functions import PHASE_OPTIONS, phase_label
+from AssemblyFlowFunctions import PHASE_OPTIONS, phase_label
 import datetime
 
 width1 = 320
@@ -156,7 +156,8 @@ def supervisor_page():
                 db['SaveOrdersLogistics'].drop()
                 db['DelayedOrders'].drop()
                 db['FlowProcessKPI'].drop()
-                db['Round1Flow'].drop()
+                for name in ('AssemblyFlow', 'StationCycleTimes', 'Round1Flow', 'OrderDueTimes', 'DispatchLog'):
+                    db[name].drop()
 
         with c1:
             create_orders_button = st.button('Start game', key='create_orders', type='primary',

@@ -63,23 +63,6 @@ def insert_logistics_orders(selected_rows):
                                             "Quantity 13": row['Quantity']*4,
                                             })
        
-        if row['Model'] == "Complex2 cylinder":
-            data = collection19.insert_one({"Order Number": row['Number'],
-                                            "Order Line": row['Order Line'],
-                                            "Quantity": row['Quantity'], "Model": row['Model'],
-                                            "Quantity 1": row['Quantity'], "Quantity 2": row['Quantity'],
-                                            "Quantity 3": row['Quantity'],
-                                            "Quantity 4": row['Quantity'], "Quantity 5": row['Quantity'],
-                                            "Quantity 6": row['Quantity'],
-                                            "Quantity 7": row['Quantity'],
-                                            "Quantity 8": 0,
-                                            "Quantity 9": row['Quantity'],
-                                            "Quantity 10": 0,
-                                            "Quantity 11": 0,
-                                            "Quantity 12": row['Quantity']*4,
-                                            "Quantity 13": row['Quantity']*4,
-                                            })
-
         if row['Model'] == "Rod Clevis cylinder":
             data = collection19.insert_one({"Order Number": row['Number'],
                                             "Order Line": row['Order Line'],

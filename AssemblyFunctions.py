@@ -47,29 +47,6 @@ def basic_cylinder_operations():
     st.dataframe(df, hide_index=True, use_container_width=True)
 
 
-def basic_cylinder2_operations():
-    tab_data = [
-        {'Operation': 'A', 'Description': 'Position the cylinder barrel in the vertical in a flat surface'},
-        {'Operation': 'B', 'Description': 'Connect the back section and the cylinder barrel'},
-        {'Operation': 'C', 'Description': 'Insert screw number one'},
-        {'Operation': 'D', 'Description': 'Insert screw number two'},
-        {'Operation': 'E', 'Description': 'Place the piston in the barrel hole and push it to connect it to the back '
-                                          'section of the cylinder'},
-        {'Operation': 'F', 'Description': 'Insert the top section in the piston rod and connect it to the barrel'},
-        {'Operation': 'G', 'Description': 'Insert screw number three'},
-        {'Operation': 'H', 'Description': 'Insert screw number four'},
-        {'Operation': 'I', 'Description': 'Screw in the nut in the piston rod'},
-        {'Operation': 'J', 'Description': 'Insert the Cylinder Clevis and connect it to the section.'},
-        {'Operation': 'K', 'Description': 'Insert the connector push-in fitting'},
-        {'Operation': 'L', 'Description': 'Insert the connector push-in L-fitting'}
-    ]
-    
-
-    df = pd.DataFrame(tab_data)
-    st.image('images/Complex2_assembly.png')
-    st.dataframe(df, hide_index=True, use_container_width=True)
-
-
 def  RodClevis_operations():
     tab_data = [
         {'Operation': 'A', 'Description': 'Position the cylinder barrel in the vertical in a flat surface'},

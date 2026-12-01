@@ -5,6 +5,7 @@ import csv
 from pathlib import Path
 from pymongo import MongoClient
 from Order import *
+from KPIFunctions import record_order_arrival
 
 keep_on_going_event = threading.Event()
 file_path = Path('client_orders.csv').resolve()
@@ -133,7 +134,8 @@ def run():
         collection25.drop()
         collection26.drop()
         db['qualityReworkTracking'].drop()
-        db['Round1Flow'].drop()
+        for name in ('AssemblyFlow', 'StationCycleTimes', 'Round1Flow', 'OrderDueTimes', 'DispatchLog'):
+            db[name].drop()
 
         order_entries = read_orders_from_csv(round_start)
 
@@ -177,6 +179,7 @@ def run():
                      'dimensions': order.dimensions})
 
                 cust_order_datetime = datetime.datetime.now()
+                record_order_arrival(order, round_start, cust_order_datetime)
                 date_cust_order = cust_order_datetime.date().strftime('%Y-%m-%d')
                 time_cust_order = cust_order_datetime.time().strftime('%H:%M:%S')
 
