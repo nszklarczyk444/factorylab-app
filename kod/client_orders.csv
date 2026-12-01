@@ -1,0 +1,14 @@
+number,order_line,reference,arrival_time,due_time,description,model,quantity,color,dimensions
+1,1.1,536300,0,600,Pneumatic ADN-40-60-A-P-A,Complex1 cylinder,3,Grey Metal,13.01 x 5.45 x 5.45 cm
+2,2.1,536301,5,660,Pneumatic ADN-40-60-A-P-A,Complex1 cylinder,2,Grey Metal,13.01 x 5.45 x 5.45 cm
+3,3.1,536302,10,680,Pneumatic ADN-40-60-A-P-A,Complex1 cylinder,2,Grey Metal,13.01 x 5.45 x 5.45 cm
+4,4.1,536303,15,760,Pneumatic ADN-40-60-A-P-A,Dual-fit cylinder,3,Grey Metal,13.01 x 5.45 x 5.45 cm
+5,5.1,536304,340,840,Pneumatic ADN-40-60-A-P-A,Rod Clevis cylinder,2,Grey Metal,13.01 x 5.45 x 5.45 cm
+6,6.1,536305,345,880,Pneumatic ADN-40-60-A-P-A,Dual-fit cylinder,3,Grey Metal,13.01 x 5.45 x 5.45 cm
+7,7.1,536306,350,900,Pneumatic ADN-40-60-A-P-A,Dual-fit cylinder,3,Grey Metal,13.01 x 5.45 x 5.45 cm
+8,8.1,536307,600,940,Pneumatic ADN-40-60-A-P-A,Complex1 cylinder,1,Grey Metal,13.01 x 5.45 x 5.45 cm
+9,9.1,536308,605,1000,Pneumatic ADN-40-60-A-P-A,Dual-fit cylinder,3,Grey Metal,13.01 x 5.45 x 5.45 cm
+10,10.1,536309,610,1100,Pneumatic ADN-40-60-A-P-A,Rod Clevis cylinder,3,Grey Metal,13.01 x 5.45 x 5.45 cm
+11,11.1,536310,900,1500,Pneumatic ADN-40-60-A-P-A,Complex1 cylinder,2,Grey Metal,13.01 x 5.45 x 5.45 cm
+12,12.1,536311,905,1800,Pneumatic ADN-40-60-A-P-A,Dual-fit cylinder,3,Grey Metal,13.01 x 5.45 x 5.45 cm
+
