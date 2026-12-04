@@ -3,6 +3,7 @@ from pymongo import MongoClient
 from streamlit_autorefresh import st_autorefresh
 import pandas as pd
 from AssemblyFlowFunctions import ROUND1, queue_for_ws1, render_boxes
+from KPIFunctions import log_event
 
 quantities = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 game2_label = ""
@@ -106,6 +107,7 @@ def handle_buttons(game_phase, id_game1, id_game2):
                 ]
 
                 collection19.delete_one({"Order Number": id_game1})
+                log_event('picking_start', unit=id_game1, station='Logistics')
                 st.session_state.logistics_picking_in_progress = True
                 st_autorefresh(limit=2, key=f"{id_game1}")
 
@@ -130,6 +132,7 @@ def handle_buttons(game_phase, id_game1, id_game2):
                     ]
 
                     collection19.delete_one({"Order Line": id_game2})
+                    log_event('picking_start', unit=id_game2, order_line=id_game2, station='Logistics')
                     st.session_state.logistics_picking_in_progress = True
                     st_autorefresh(limit=2)
 
@@ -154,7 +157,7 @@ def handle_buttons(game_phase, id_game1, id_game2):
                 else:
                     id_game1 = "Waiting"
                     id_game2 = "Waiting"
-                    quantities = [0, 0, 0, 0, 0, 0, 0, 0]
+                    quantities = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
                 st_autorefresh(limit=2, key=f"{id_game1}")
 
                 numbers_list = st.session_state.logistics_game1_pending_numbers or []
@@ -167,6 +170,7 @@ def handle_buttons(game_phase, id_game1, id_game2):
                                                            'Color': 1, 'Dimensions': 1})
 
                     # Whole order goes to the WS1 queue (serial assembly WS1 -> WS2).
+                    log_event('picking_finish', unit=number, station='Logistics')
                     queue_for_ws1(game_phase, number, list(find_for_assembly))
                     collection20.delete_one({"Number": number})
                     collection23.delete_one({"Number": number})
@@ -198,6 +202,7 @@ def handle_buttons(game_phase, id_game1, id_game2):
                                                    'Order Line': 1, 'Reference': 1, 'Delivery date': 1,
                                                    'Description': 1, 'Model': 1, 'Quantity': 1,
                                                    'Color': 1, 'Dimensions': 1}))
+                    log_event('picking_finish', unit=number, station='Logistics')
                     queue_for_ws1(ROUND1, number, rows)
                     collection20.delete_one({"Number": number})
                     collection23.delete_one({"Number": number})
@@ -232,6 +237,7 @@ def handle_buttons(game_phase, id_game1, id_game2):
 
                     # One cylinder (order line) goes to the WS1 queue (serial assembly WS1 -> WS2).
                     if find_for_assembly:
+                        log_event('picking_finish', unit=number, order_line=number, station='Logistics')
                         queue_for_ws1(game_phase, number, [find_for_assembly])
                     collection20.delete_one({"Order Line": number})
                     collection23.delete_one({"Order Line": number})

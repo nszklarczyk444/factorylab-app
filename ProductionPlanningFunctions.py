@@ -5,6 +5,8 @@ from datetime import datetime
 from pymongo import MongoClient
 import re
 
+from KPIFunctions import log_event
+
 
 from reportlab.lib.pagesizes import letter, landscape
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Image
@@ -122,6 +124,9 @@ def insert_datetime_selected_rows(selected_rows):
         }
 
         collection9.insert_one(data_to_insert)
+        log_event('order_release', unit=order_line, order_line=order_line, number=order_number,
+                  model=row['Model'], quantity=row['Quantity'], station='Production planning',
+                  ts=current_datetime)
 
 
 def delete_selected_rows(selected_rows):

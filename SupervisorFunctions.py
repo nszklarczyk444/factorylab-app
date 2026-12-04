@@ -650,11 +650,11 @@ def orders_distribution_plot(width_plot):
 
     bar_colors = ['rgb(166, 58, 80)', 'rgb(49, 90, 146)', 'rgb(219, 173, 106)', 'rgb(21, 96, 100)']
 
-    # Serial assembly WS1 -> WS2 in every round; Round 1 also has the transport WS1 -> WS2 by logistics.
+    # Serial assembly WS1 -> WS2 in every round; Round 1 also shows the boxes waiting for logistics.
     from AssemblyFlowFunctions import station_counts
     flow_counts = station_counts()
     if get_selected_game_phase() == 'Round 1':
-        df = {'Workstation': ['Production', 'Logistics', 'WS1', 'Transport', 'WS2', 'Quality', 'Expedition'],
+        df = {'Workstation': ['Production', 'Logistics', 'WS1', 'Boxes to collect', 'WS2', 'Quality', 'Expedition'],
               'Quantity': [production_orders, logistics_orders, flow_counts['WS1'], flow_counts['Transport'],
                            flow_counts['WS2'], quality_orders, expedition_orders]}
         bar_colors = ['rgb(166, 58, 80)', 'rgb(49, 90, 146)', 'rgb(120, 94, 160)', 'rgb(150, 150, 150)',

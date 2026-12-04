@@ -5,6 +5,8 @@ from OrderThread import *
 from SupervisorFunctions import *
 from ProductionPlanningFunctions import *
 from AssemblyFlowFunctions import PHASE_OPTIONS, phase_label
+from KPIFunctions import start_round, stop_round, clear_round, round_state
+from ExportFunctions import build_export
 import datetime
 
 width1 = 320
@@ -128,6 +130,7 @@ def supervisor_page():
                                    use_container_width=True)
             if clear_game:
                 semaphore()
+                clear_round()
                 game_mode_config('Clear')
                 st_autorefresh(limit=2, key='key2')
 
@@ -166,6 +169,7 @@ def supervisor_page():
 
         if create_orders_button:
             collection1.drop()
+            start_round()
             start_thread()
             game_mode_config('Start')
             st_autorefresh(limit=2, key='key2')
@@ -177,8 +181,25 @@ def supervisor_page():
 
         if stop_orders_button:
             semaphore()
+            stop_round()
             game_mode_config('Stop')
             st_autorefresh(limit=2, key='key3')
+
+        # Excel export of the frozen results (after Stop game). The data of the round is deleted by
+        # Start game / Clear game, so the downloaded file is the archive of the round.
+        round_start, round_stop = round_state()
+        st.warning("Download the results of the round before you click **Start game** or **Clear game** – "
+                   "both delete the data of the current round.", icon='⚠️')
+        if round_start and round_stop:
+            export = build_export()
+            if export:
+                file_bytes, file_name, _ = export
+                st.download_button('Download results (Excel)', data=file_bytes, file_name=file_name,
+                                   mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                                   type='primary', key='download_results')
+                st.caption(f"Results frozen at Stop game ({round_stop.strftime('%H:%M:%S')}). File: {file_name}")
+        elif round_start:
+            st.caption("The Excel file with the results can be downloaded after **Stop game**.")
 
         st.caption("")
         configuration1 = st.number_input(":blue[Insert the time (in seconds) for the interval of orders generation:]",

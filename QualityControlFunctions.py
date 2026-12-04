@@ -3,6 +3,7 @@ import streamlit as st
 from pymongo import MongoClient
 from streamlit_autorefresh import st_autorefresh
 from AssemblyFlowFunctions import send_back_for_rework
+from KPIFunctions import log_event
 
 client = MongoClient("mongodb://localhost:27017/")
 db = client['local']
@@ -78,6 +79,10 @@ def send_to_assembly(order_data):
 
 def approved_quality_order(db, order_number):
     disapproval_count = get_disapproval_count(order_number['Order Line'])
+    log_event('qc_approve', unit=order_number['Order Line'], order_line=order_number['Order Line'],
+              number=order_number['Number'], model=order_number['Model'], quantity=order_number['Quantity'],
+              station='Quality', details={'first_pass': disapproval_count == 0,
+                                          'previous_disapprovals': disapproval_count})
 
     if disapproval_count == 0:
         collection4.insert_one({'Number': order_number['Number'], 'Order Line': order_number['Order Line'],
@@ -103,6 +108,9 @@ def disapproved_quality_order(db, order_number, game_phase, error_station=None):
                             'Quantity': order_number['Quantity'], 'Color': order_number['Color'],
                             'Dimensions': order_number['Dimensions']})
 
+    log_event('qc_disapprove', unit=order_number['Order Line'], order_line=order_number['Order Line'],
+              number=order_number['Number'], model=order_number['Model'], quantity=order_number['Quantity'],
+              station='Quality', details={'error_station': error_station})
     increment_disapproval_count(order_number['Order Line'])
 
     if game_phase == "Game 2":

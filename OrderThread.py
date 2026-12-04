@@ -211,9 +211,18 @@ def semaphore():
     print("Thread stopped.")
 
 
+_order_thread = None
+
+
 def start_thread():
+    global _order_thread
     print("Starting thread...")
+    # A game still generating orders must stop first, otherwise two threads create every order twice.
+    if _order_thread is not None and _order_thread.is_alive():
+        keep_on_going_event.set()
+        _order_thread.join(timeout=5)
     keep_on_going_event.clear()
-    thread_create_orders = threading.Thread(target=run)
+    thread_create_orders = threading.Thread(target=run, daemon=True)
+    _order_thread = thread_create_orders
     Order.last_order_number = 0
     thread_create_orders.start()

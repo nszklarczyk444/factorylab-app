@@ -4,7 +4,7 @@ from pymongo import MongoClient
 from streamlit_autorefresh import st_autorefresh
 from datetime import datetime
 from SupervisorFunctions import cumulative_finished_orders
-from KPIFunctions import log_dispatch
+from KPIFunctions import log_event
 
 
 
@@ -23,8 +23,9 @@ def find_expedition_orders():
     return expedition_orders
 
 
-def delete_expedition_order(db, order_number):
-    collection6.delete_one({'Number': order_number})
+def delete_expedition_order(db, order):
+    # Order Line is unique in every round ('Number' repeats in Round 3, e.g. '1/3' in orders 1 and 4).
+    collection6.delete_one({'Number': order['Number'], 'Order Line': order['Order Line']})
 
 
 def concluded_orders(db, order_number):
@@ -91,24 +92,28 @@ def display_tables_expedition():
                     confirm = st.button('Dispatch', key=f"button_ship{expedition_order['Order Line']}",
                                         type='primary')
                     if confirm:
-                        log_dispatch(expedition_order)
+                        log_event('dispatch', unit=expedition_order['Order Line'],
+                                  order_line=expedition_order['Order Line'], number=expedition_order['Number'],
+                                  model=expedition_order['Model'], quantity=expedition_order['Quantity'],
+                                  station='Expedition')
                         concluded_orders(db, expedition_order)
-                        insert_confirmation_data(expedition_order['Number'])
-                        delete_expedition_order(db, expedition_order['Number'])
+                        insert_confirmation_data(expedition_order)
+                        delete_expedition_order(db, expedition_order)
 
                         st.toast(f"Order number {expedition_order['Order Line']} has been successfully shipped",
                                  icon='✔️')
                         st_autorefresh(limit=2, key=f"{expedition_order['Number']}")
-                        cumulative_finished_orders(db)
+                        cumulative_finished_orders()
 
 
-def insert_confirmation_data(order_number):
+def insert_confirmation_data(order):
     current_datetime = datetime.now()
     current_date = current_datetime.strftime("%Y-%m-%d")
     current_time = current_datetime.strftime("%H:%M:%S")
 
-    order_data = collection6.find_one({'Number': order_number}, {'_id': 0, 'Order Line': 1})
-    order_line = order_data.get('Order Line', 'No Order Line Provided')
+    # Use the Order Line of the clicked order itself (a lookup by 'Number' could return another order in Round 3).
+    order_number = order['Number']
+    order_line = order.get('Order Line', 'No Order Line Provided')
 
     data_to_insert = {
         'Order Number': order_number,

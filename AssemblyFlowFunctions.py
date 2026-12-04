@@ -5,20 +5,24 @@ Rounds and the values stored in GamePhaseConfig (unchanged for compatibility):
 
 Flow of one unit (Round 1 and 2: a whole order; Round 3: one cylinder = one order line):
     logistics Finish -> WS1 queue -> WS1 Start/Finish
-        Round 1:      -> waits for transport -> logistics "Delivered to WS2" -> WS2 queue
-        Round 2 and 3 -> WS2 queue (each station hands its work over directly)
-    -> WS2 Start/Finish -> Quality Control.
+    -> WS2 queue -> WS2 Start/Finish -> Quality Control.
+Round 1: the logistics operator carries the boxes WS1 -> WS2, WS2 -> Quality and Quality -> Dispatch.
+The app detects automatically when a box is ready and shows it to logistics ("Boxes to collect");
+no click is needed for the delivery: a box disappears from the list when the next station starts
+working on it (WS2 Start, quality decision, Dispatch). Rounds 2 and 3: stations hand over directly.
 Round 3 rework: Quality Control sends a disapproved cylinder to the station that made the
 error (front of its queue); after Finish there it goes straight back to Quality Control.
 
 The state is stored in MongoDB ('AssemblyFlow'), so a page reload on a tablet keeps the
-work in progress. Every Start/Finish pair is stored in 'StationCycleTimes' for the KPIs.
+work in progress. Every Start/Finish is written to the event log (KPIFunctions) for the KPIs.
 """
 import datetime
 
 import pandas as pd
 import streamlit as st
 from pymongo import MongoClient, ReturnDocument
+
+from KPIFunctions import event_log, log_event
 
 ROUND1, ROUND2, ROUND3 = "Round 1", "Game 1", "Game 2"
 PHASE_OPTIONS = (ROUND1, ROUND2, ROUND3)
@@ -31,8 +35,9 @@ client = MongoClient("mongodb://localhost:27017/")
 db = client['local']
 collection3 = db['qualityOrders']
 collection18 = db['GamePhaseConfig']
+expedition_orders = db['expeditionOrders']
+rework_tracking = db['qualityReworkTracking']
 flow = db['AssemblyFlow']
-cycle_times = db['StationCycleTimes']
 
 FLOW_COLLECTIONS = ['AssemblyFlow', 'StationCycleTimes', 'Round1Flow']
 
@@ -151,17 +156,22 @@ def start_station(station):
     if station_current_order(station):
         return None
     now = _now()
-    return flow.find_one_and_update(
+    started = flow.find_one_and_update(
         {'Status': QUEUE[station]},
         {'$set': {'Status': PROGRESS[station], 'Status Since': now, 'Start Time': now}},
         sort=[('priority', 1), ('Status Since', 1), ('_id', 1)],
         return_document=ReturnDocument.AFTER)
+    if started:
+        log_event('ws_start', unit=started['Unit'], order_line=started.get('Order Line'), station=station,
+                  quantity=started.get('Quantity'), model=started.get('Model'), number=started.get('Number'),
+                  details={'rework': bool(started.get('Rework'))}, ts=now)
+    return started
 
 
 def _next_status(order, station):
     if order.get('Rework') or station == 'WS2':
         return S_QUALITY
-    return S_TRANSPORT if order.get('Phase') == ROUND1 else S_WS2_QUEUE
+    return S_WS2_QUEUE  # Round 1: logistics is notified automatically (boxes_to_collect)
 
 
 def finish_station(station):
@@ -179,13 +189,10 @@ def finish_station(station):
     if not updated:
         return None
     start = order.get('Start Time') or now
-    cycle_times.insert_one({
-        'Station': station, 'Phase': order.get('Phase'), 'Unit': order['Unit'],
-        'Number': order.get('Number'), 'Order Line': order.get('Order Line'),
-        'Model': order.get('Model'), 'Quantity': order.get('Quantity'),
-        'Rework': bool(order.get('Rework')),
-        'Start': start, 'Finish': now, 'Duration (s)': round((now - start).total_seconds(), 1),
-    })
+    log_event('ws_finish', unit=order['Unit'], order_line=order.get('Order Line'), station=station,
+              quantity=order.get('Quantity'), model=order.get('Model'), number=order.get('Number'),
+              details={'start': start, 'duration_s': round((now - start).total_seconds(), 1),
+                       'rework': bool(order.get('Rework')), 'next': next_status}, ts=now)
     if next_status == S_QUALITY:
         for row in order.get('Rows', []):
             collection3.insert_one({k: row.get(k) for k in ORDER_FIELDS})
@@ -194,16 +201,39 @@ def finish_station(station):
     return updated
 
 
-def orders_awaiting_transport():
-    return list(flow.find({'Status': S_TRANSPORT}, sort=[('Status Since', 1), ('_id', 1)]))
+def _from_time_dict(value):
+    try:
+        return datetime.datetime.strptime(f"{value['Date']} {value['Time']}", '%Y-%m-%d %H:%M:%S')
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
-def transport_to_ws2(unit):
-    now = _now()
-    return flow.find_one_and_update(
-        {'Unit': unit, 'Status': S_TRANSPORT},
-        {'$set': {'Status': S_WS2_QUEUE, 'Status Since': now, 'Transport Time': _time_dict(now)}},
-        return_document=ReturnDocument.AFTER)
+def boxes_to_collect():
+    """Round 1: boxes the logistics operator has to carry, detected from the state of the flow.
+    A box disappears when the next station starts working on it - no delivery click is needed."""
+    boxes = []
+    # WS1 -> WS2: finished at WS1, WS2 has not started it yet
+    for d in flow.find({'Status': S_WS2_QUEUE, 'Phase': ROUND1, 'Rework': {'$ne': True}}):
+        boxes.append({'key': f"WS1-{d['Unit']}", 'order': d['Unit'], 'model': d.get('Model'),
+                      'quantity': d.get('Quantity'), 'from': 'WS1', 'to': 'WS2',
+                      'since': _from_time_dict(d.get('WS1 Finish Time'))})
+    # WS2 -> Quality: in the quality list without a decision yet (disapproved boxes stay at quality)
+    for row in collection3.find():
+        if rework_tracking.find_one({'Order Line': row.get('Order Line'), 'disapproval_count': {'$gt': 0}}):
+            continue
+        d = flow.find_one({'Unit': str(row.get('Number')), 'Phase': ROUND1})
+        boxes.append({'key': f"WS2-{row.get('Order Line')}", 'order': row.get('Number'), 'model': row.get('Model'),
+                      'quantity': row.get('Quantity'), 'from': 'WS2', 'to': 'Quality',
+                      'since': _from_time_dict(d.get('WS2 Finish Time')) if d else None})
+    # Quality -> Dispatch: approved, not dispatched yet
+    for row in expedition_orders.find():
+        approved = event_log.find_one({'event': 'qc_approve', 'order_line': str(row.get('Order Line'))},
+                                      sort=[('ts', -1)])
+        boxes.append({'key': f"QC-{row.get('Order Line')}", 'order': row.get('Number'), 'model': row.get('Model'),
+                      'quantity': row.get('Quantity'), 'from': 'Quality', 'to': 'Dispatch',
+                      'since': approved['ts'] if approved else None})
+    boxes.sort(key=lambda b: (b['since'] is None, b['since'] or datetime.datetime.max))
+    return boxes
 
 
 def send_back_for_rework(quality_order, station):
@@ -224,7 +254,8 @@ def station_counts():
     """Units per area for the supervisor's workstation chart."""
     def count(*statuses):
         return flow.count_documents({'Status': {'$in': list(statuses)}})
-    return {'WS1': count(S_WS1_QUEUE, S_WS1_PROGRESS), 'Transport': count(S_TRANSPORT),
+    to_collect = len(boxes_to_collect()) if get_phase() == ROUND1 else 0
+    return {'WS1': count(S_WS1_QUEUE, S_WS1_PROGRESS), 'Transport': to_collect,
             'WS2': count(S_WS2_QUEUE, S_WS2_PROGRESS)}
 
 
@@ -272,28 +303,32 @@ def render_boxes(quantities):
                         st.image(f'images/materials/{image}')
 
 
-def transport_section():
-    """Round 1 logistics view: units finished at WS1 that wait to be carried to WS2."""
-    _show_flash()
-    st.title("")
-    st.subheader("Transport WS1 → WS2",
-                 help="Orders whose base is finished at WS1. Carry them to WS2 and click **Delivered to WS2**.")
-    pending = orders_awaiting_transport()
-    if not pending:
-        st.caption("No orders waiting for transport.")
-        return
-    for order in pending:
+def pickup_section():
+    """Round 1 logistics view: notifications about boxes ready to be carried (no click needed)."""
+    boxes = boxes_to_collect()
+    keys = {b['key'] for b in boxes}
+    seen = st.session_state.get('pickup_seen')
+    if seen is not None:   # notify only about boxes that appeared since the last refresh
+        for b in boxes:
+            if b['key'] not in seen:
+                st.toast(f"Box ready at {b['from']}: order {b['order']} → {b['to']}", icon='📦')
+    st.session_state['pickup_seen'] = keys
+
+    st.subheader(f"📦 Boxes to collect ({len(boxes)})",
+                 help="Boxes finished at a station that you have to carry to the next one. A box disappears "
+                      "automatically when the next station starts working on it – no need to confirm the delivery.")
+    if not boxes:
+        st.caption("No boxes waiting. A box appears here as soon as a station finishes it.")
+    now = datetime.datetime.now()
+    for b in boxes:
+        waited = ''
+        if b['since']:
+            seconds = max(0, int((now - b['since']).total_seconds()))
+            waited = f" · waiting {seconds // 60}:{seconds % 60:02d} min"
         with st.container(border=True):
-            c1, c2 = st.columns([3, 1])
-            with c1:
-                finished = order.get('WS1 Finish Time', {}).get('Time', '')
-                st.write(f":blue[Order {order['Unit']}] · {order.get('Model', '')} · "
-                         f"quantity {order.get('Quantity', '')} · finished at WS1 {finished}")
-            with c2:
-                if st.button("Delivered to WS2", key=f"transport_{order['Unit']}",
-                             type="primary", use_container_width=True):
-                    transport_to_ws2(order['Unit'])
-                    _rerun_with_message(f"Order {order['Unit']} delivered to WS2", '🚚')
+            st.markdown(f"**Collect at {b['from']} → bring to {b['to']}** · order {b['order']} · "
+                        f"{b['model'] or ''} · {b['quantity'] or ''} cyl.{waited}")
+    st.title("")
 
 
 def _order_table(order):
@@ -364,8 +399,8 @@ def station_page(station_id):
             if finished:
                 if finished['Status'] == S_QUALITY:
                     target = "sent to Quality Control"
-                elif finished['Status'] == S_TRANSPORT:
-                    target = "waiting for transport to WS2"
+                elif phase == ROUND1:
+                    target = "logistics is notified to bring the box to WS2"
                 else:
                     target = "sent to WS2"
                 _rerun_with_message(f"Order {finished['Unit']} finished – {target}", '✔️')
