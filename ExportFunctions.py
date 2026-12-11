@@ -26,12 +26,17 @@ DEFINITIONS = [
     ("Lead time from arrival", "Last dispatch of the order − arrival of the customer order (minutes)."),
     ("Lead time from release", "Last dispatch of the order − first release by the planner (minutes)."),
     ("Lateness", "Last dispatch − due time (minutes); negative = early."),
+    ("Workstations", "WS1.1 (operations A–D) → WS1.2 (operations E–I) → WS2. WS1 columns = WS1.1 + WS1.2 of the "
+                     "same unit (comparable with data recorded before the split)."),
     ("Cycle time per order", "Finish − Start at the workstation (seconds)."),
     ("Cycle time per cylinder", "Cycle time per order ÷ cylinders in the unit. Station averages exclude rework "
                                 "visits; 'per cylinder avg' = sum of times ÷ sum of cylinders."),
     ("Takt (s)", "Round duration (Start→Stop) ÷ cylinders ordered by customers during the round."),
     ("Accepted cylinders", "All cylinders approved by Quality Control, including approvals after rework."),
-    ("FPY (%)", "Cylinders approved at their first inspection ÷ cylinders inspected × 100."),
+    ("FPY (%)", "Cylinders without defect at their first inspection ÷ cylinders inspected × 100. In Round 1 and 2 "
+                "the inspector enters how many cylinders of a disapproved order are defective."),
+    ("Defective cylinders", "First inspection: defective cylinders found at the first inspection of each unit. "
+                            "All inspections: also defects found again after rework. Defect rate = first ÷ inspected."),
     ("WIP", "Cylinders released by the planner and not yet dispatched; average is time-weighted over the round."),
     ("Waiting times", "Before WS1: picking finished → WS1 start. Before WS2: WS1 finish → WS2 start (in Round 1 "
                       "this includes pickup and transport by logistics). Before QC: WS2 finish → first quality "
@@ -193,9 +198,10 @@ def build_export():
     export_id = checksum[:8]
     round_name = info.get('Round') or result['kpi']['Round']
 
+    # new KPIs are appended at the end, so rows of older exports keep the same column positions
     kpi_row = {'Export ID': export_id, 'Session date': info.get('Session date'),
                **result['kpi'], 'Round': round_name, 'Events': len(events), 'Checksum (SHA-256)': checksum,
-               'App version': APP_VERSION, 'KPI definitions version': KPI_VERSION}
+               'App version': APP_VERSION, 'KPI definitions version': KPI_VERSION, **result['kpi_new']}
 
     info_rows = [['UC Factory Lab – round results (frozen at Stop game)'], []]
     for key in ('Export ID', 'Session date', 'Round', 'Game start', 'Game stop', 'Duration (min)', 'Events',
@@ -225,14 +231,16 @@ def build_export():
             'Lead time from arrival (min)', 'Lead time from release (min)', 'Lateness (min)', 'On time',
             'Due within round'])),
         ('Units', _table(result['units'], [
-            'Unit', 'Model', 'Cylinders', 'Released', 'Picking start', 'Picking finish', 'WS1 start', 'WS1 finish',
-            'Transport WS1->WS2', 'WS2 start', 'WS2 finish', 'First QC decision', 'First QC result', 'Approved',
-            'Dispatched', 'Wait before WS1 (s)', 'Wait before WS2 (s)', 'Wait before QC (s)'])),
+            'Unit', 'Model', 'Cylinders', 'Released', 'Picking start', 'Picking finish', 'WS1.1 start',
+            'WS1.1 finish', 'WS1.2 start', 'WS1.2 finish', 'WS2 start', 'WS2 finish', 'First QC decision',
+            'First QC result', 'Approved', 'Dispatched', 'Wait before WS1 (s)', 'Wait before WS1.2 (s)',
+            'Wait before WS2 (s)', 'Wait before QC (s)'])),
         ('CycleTimes', _table(result['cycles'], [
             'Station', 'Unit', 'Model', 'Cylinders', 'Start', 'Finish', 'Cycle time per order (s)',
             'Cycle time per cylinder (s)', 'Rework'])),
         ('Quality', _table(result['quality'], [
-            'Time', 'Unit', 'Order line', 'Model', 'Cylinders', 'Decision', 'First pass', 'Error station'])),
+            'Time', 'Unit', 'Order line', 'Model', 'Cylinders', 'Decision', 'First pass', 'Defective cylinders',
+            'Error station'])),
         ('Events', _table(event_rows, [
             'Time', 'Event', 'Round', 'Unit', 'Order line', 'Customer order', 'Number', 'Station', 'Model',
             'Quantity', 'Due', 'Details'])),

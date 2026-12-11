@@ -101,21 +101,24 @@ def approved_quality_order(db, order_number):
         clear_rework_tracking(order_number['Order Line'])
 
 
-def disapproved_quality_order(db, order_number, game_phase, error_station=None):
+def disapproved_quality_order(db, order_number, game_phase, error_station=None, defective_qty=None):
+    # Round 1/2: the inspector enters how many cylinders of the order are defective (Round 3: always 1).
+    quantity = int(order_number.get('Quantity') or 1)
+    defective_qty = max(1, min(quantity, int(defective_qty))) if defective_qty else quantity
     collection5.insert_one({'Number': order_number['Number'], 'Order Line': order_number['Order Line'],
                             'Reference': order_number['Reference'], 'Delivery date': order_number['Delivery date'],
                             'Description': order_number['Description'], 'Model': order_number['Model'],
                             'Quantity': order_number['Quantity'], 'Color': order_number['Color'],
-                            'Dimensions': order_number['Dimensions']})
+                            'Dimensions': order_number['Dimensions'], 'Defective quantity': defective_qty})
 
     log_event('qc_disapprove', unit=order_number['Order Line'], order_line=order_number['Order Line'],
               number=order_number['Number'], model=order_number['Model'], quantity=order_number['Quantity'],
-              station='Quality', details={'error_station': error_station})
+              station='Quality', details={'error_station': error_station, 'defective_qty': defective_qty})
     increment_disapproval_count(order_number['Order Line'])
 
     if game_phase == "Game 2":
-        # Round 3: back to the station that made the error (WS1 or WS2), front of its queue.
-        send_back_for_rework(order_number, error_station or 'WS1')
+        # Round 3: back to the station that made the error (WS1.1, WS1.2 or WS2), front of its queue.
+        send_back_for_rework(order_number, error_station or 'WS1.1')
 
 
 def quality_checks():
@@ -242,15 +245,25 @@ def quality_checks():
                         st.session_state.running = False
 
                     error_station = None
+                    defective_qty = None
                     if get_game_phase() == "Game 2":
                         # Round 3: the cylinder goes back to the station that made the error.
-                        error_station = st.radio("Error made at", options=['WS1', 'WS2'], index=None,
+                        error_station = st.radio("Error made at", options=['WS1.1', 'WS1.2', 'WS2'], index=None,
                                                  horizontal=True,
                                                  key=f"error_station{quality_order['Order Line']}")
 
+                    else:
+                        # Round 1 and 2: a unit is a whole order - enter how many cylinders are defective.
+                        order_qty = int(quality_order.get('Quantity') or 1)
+                        defective_qty = st.number_input("Defective cylinders", min_value=1, max_value=order_qty,
+                                                        value=None, step=1,
+                                                        key=f"defective_qty{quality_order['Order Line']}",
+                                                        placeholder=f"1–{order_qty}")
+
                     disapprove = st.button('Disapprove', key=f"button_disapprove{quality_order['Order Line']}",
                                            disabled=st.session_state.running or (
-                                               get_game_phase() == "Game 2" and error_station is None))
+                                               error_station is None if get_game_phase() == "Game 2"
+                                               else defective_qty is None))
                     st.markdown(
                         """
                         <style>
@@ -305,13 +318,14 @@ def quality_checks():
 
                     if disapprove:
                         game_phase = get_game_phase()
-                        disapproved_quality_order(db, quality_order, game_phase, error_station)
+                        disapproved_quality_order(db, quality_order, game_phase, error_station, defective_qty)
 
                         if game_phase == "Game 2":
                             delete_quality_order(db, quality_order)
                             st.toast(f"Order number {quality_order['Order Line']} has been disapproved — sent back to {error_station}", icon='✖️')
                         else:
-                            st.toast(f"Order number {quality_order['Order Line']} has been disapproved — awaiting rework", icon='✖️')
+                            st.toast(f"Order number {quality_order['Order Line']} has been disapproved — "
+                                     f"{defective_qty} defective, awaiting rework", icon='✖️')
 
                         current_count = get_disapproval_count(quality_order['Order Line'])
                         st_autorefresh(limit=2, key=f"disapprove{quality_order['Number']}_{current_count}")

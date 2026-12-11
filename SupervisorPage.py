@@ -278,7 +278,13 @@ def supervisor_page():
                 '</div>', unsafe_allow_html=True)
 
         with c4:
-            quality_errors = db['qualityDisapproved'].count_documents({})
+            # Defective cylinders (Round 1/2: number entered at quality; older records: whole order).
+            quality_errors = 0
+            for disapproved in db['qualityDisapproved'].find({}, {'_id': 0, 'Defective quantity': 1, 'Quantity': 1}):
+                try:
+                    quality_errors += int(disapproved.get('Defective quantity') or disapproved.get('Quantity') or 1)
+                except (TypeError, ValueError):
+                    quality_errors += 1
             if not quality_errors:
                 quality_errors = '-'
             st.markdown(

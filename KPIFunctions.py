@@ -19,7 +19,7 @@ import pandas as pd
 import streamlit as st
 from pymongo import MongoClient
 
-KPI_VERSION = "1.1"  # 1.1: Round 1 without delivery click; wait before WS2 starts at WS1 finish
+KPI_VERSION = "1.2"  # 1.1: Round 1 without delivery click; 1.2: WS1.1/WS1.2 split, defective cylinders
 APP_VERSION = "2026-12-03"
 
 client = MongoClient("mongodb://localhost:27017/")
@@ -248,14 +248,18 @@ def compute_round(events, start, stop, cutoff):
                                  'Model': e['model'], 'Cylinders': e['quantity'],
                                  'Decision': 'approved' if ev == 'qc_approve' else 'disapproved',
                                  'First pass': bool(e['details'].get('first_pass')) if ev == 'qc_approve' else False,
+                                 'Defective cylinders': 0 if ev == 'qc_approve'
+                                 else (e['details'].get('defective_qty') or e['quantity'] or 0),
                                  'Error station': e['details'].get('error_station')})
         elif ev == 'dispatch':
             unit(_unit_of_line(e['order_line'], phase))['Dispatched'] = e['ts']
 
     unit_rows = []
     for d in units.values():
-        before_ws2 = d.get('Transport WS1->WS2') or d.get('WS1 finish')  # transport only in old Round 1 data
-        d['Wait before WS1 (s)'] = _seconds(d.get('Picking finish'), d.get('WS1 start'))
+        # 'WS1 ...' and 'Transport ...' only exist in data recorded before the WS1.1/WS1.2 split
+        before_ws2 = d.get('Transport WS1->WS2') or d.get('WS1.2 finish') or d.get('WS1 finish')
+        d['Wait before WS1 (s)'] = _seconds(d.get('Picking finish'), d.get('WS1.1 start') or d.get('WS1 start'))
+        d['Wait before WS1.2 (s)'] = _seconds(d.get('WS1.1 finish'), d.get('WS1.2 start'))
         d['Wait before WS2 (s)'] = _seconds(before_ws2, d.get('WS2 start'))
         d['Wait before QC (s)'] = _seconds(d.get('WS2 finish'), d.get('First QC decision'))
         unit_rows.append(d)
@@ -272,14 +276,38 @@ def compute_round(events, start, stop, cutoff):
                 if total_cyl else None,
                 'median_per_cylinder': _median(per_cyl), 'std_per_cylinder': _std(per_cyl)}
 
-    ws1, ws2 = station_stats('WS1'), station_stats('WS2')
+    ws11, ws12, ws2 = station_stats('WS1.1'), station_stats('WS1.2'), station_stats('WS2')
+
+    def ws1_total():
+        """WS1 as a whole = WS1.1 + WS1.2 time of the same unit (comparable with data before the split)."""
+        parts = {}
+        for r in cycle_rows:
+            if r['Rework'] or r['Station'] not in ('WS1', 'WS1.1', 'WS1.2'):
+                continue
+            p = parts.setdefault(r['Unit'], {'cylinders': r['Cylinders']})
+            p[r['Station']] = r['Cycle time per order (s)'] or 0
+        totals = []
+        for p in parts.values():
+            if 'WS1' in p:
+                totals.append((p['WS1'], p['cylinders']))
+            elif 'WS1.1' in p and 'WS1.2' in p:
+                totals.append((p['WS1.1'] + p['WS1.2'], p['cylinders']))
+        per_cyl = [t / c for t, c in totals if c]
+        cyl = sum(c for _, c in totals)
+        return {'orders': len(totals), 'avg_per_order': _mean([t for t, _ in totals]),
+                'avg_per_cylinder': sum(t for t, _ in totals) / cyl if cyl else None,
+                'median_per_cylinder': _median(per_cyl), 'std_per_cylinder': _std(per_cyl)}
+
+    ws1 = ws1_total()
 
     # ---- quality (cylinders); a unit's first decision decides first pass
     first_decision = {}
     for r in quality_rows:
         first_decision.setdefault(r['Order line'], r)
     inspected = sum(r['Cylinders'] or 0 for r in first_decision.values())
-    first_pass = sum(r['Cylinders'] or 0 for r in first_decision.values() if r['Decision'] == 'approved')
+    # first pass = cylinders without defect at their first inspection (Round 1/2: order quantity - defective)
+    first_pass = sum((r['Cylinders'] or 0) - (r['Defective cylinders'] or 0) for r in first_decision.values())
+    defective_first = sum(r['Defective cylinders'] or 0 for r in first_decision.values())
     accepted = sum(r['Cylinders'] or 0 for r in quality_rows if r['Decision'] == 'approved')
     disapprovals = [r for r in quality_rows if r['Decision'] == 'disapproved']
 
@@ -329,7 +357,7 @@ def compute_round(events, start, stop, cutoff):
         'Accepted cylinders': accepted, 'Inspected cylinders': inspected, 'First-pass cylinders': first_pass,
         'FPY (%)': first_pass / inspected * 100 if inspected else None,
         'Disapprovals': len(disapprovals),
-        'Rework WS1': sum(1 for r in disapprovals if r['Error station'] == 'WS1'),
+        'Rework WS1': sum(1 for r in disapprovals if r['Error station'] in ('WS1', 'WS1.1', 'WS1.2')),
         'Rework WS2': sum(1 for r in disapprovals if r['Error station'] == 'WS2'),
         'WIP avg (cylinders)': area / duration_s if duration_s else None, 'WIP max (cylinders)': wip_max,
         'Throughput (cylinders)': dispatched_cyl,
@@ -337,7 +365,23 @@ def compute_round(events, start, stop, cutoff):
         'Wait before WS2 avg (s)': _mean([d['Wait before WS2 (s)'] for d in unit_rows]),
         'Wait before QC avg (s)': _mean([d['Wait before QC (s)'] for d in unit_rows]),
     }
-    return {'kpi': kpi, 'orders': order_rows, 'units': unit_rows, 'cycles': cycle_rows,
+    # KPIs added in definitions version 1.2 (kept separate so they are appended at the end of the export row)
+    kpi_new = {}
+    for name, stats in (('WS1.1', ws11), ('WS1.2', ws12)):
+        kpi_new.update({f'{name} CT per order avg (s)': stats['avg_per_order'],
+                        f'{name} CT per cylinder avg (s)': stats['avg_per_cylinder'],
+                        f'{name} CT per cylinder median (s)': stats['median_per_cylinder'],
+                        f'{name} CT per cylinder std (s)': stats['std_per_cylinder'],
+                        f'{name} orders finished': stats['orders']})
+    kpi_new.update({
+        'Wait before WS1.2 avg (s)': _mean([d['Wait before WS1.2 (s)'] for d in unit_rows]),
+        'Defective cylinders (first inspection)': defective_first,
+        'Defective cylinders (all inspections)': sum(r['Defective cylinders'] or 0 for r in disapprovals),
+        'Defect rate (%)': defective_first / inspected * 100 if inspected else None,
+        'Rework WS1.1': sum(1 for r in disapprovals if r['Error station'] in ('WS1', 'WS1.1')),
+        'Rework WS1.2': sum(1 for r in disapprovals if r['Error station'] == 'WS1.2'),
+    })
+    return {'kpi': kpi, 'kpi_new': kpi_new, 'orders': order_rows, 'units': unit_rows, 'cycles': cycle_rows,
             'quality': quality_rows, 'phase': phase}
 
 
@@ -360,7 +404,7 @@ def production_trajectory_page():
     st.title(":grey[Production trajectory]", help='''KPIs of the current round, calculated from the times
     recorded by the app. After **Stop game** the results are frozen at the moment of Stop.''')
     events, result = current_round_results()
-    k = result['kpi']
+    k = {**result['kpi'], **result['kpi_new']}
     if k['Game start'] is None:
         st.caption("The round has not started yet.")
     elif k['Game stop'] is None:
@@ -377,7 +421,8 @@ def production_trajectory_page():
     c4.metric("Accepted cylinders", k['Accepted cylinders'],
               help="All cylinders approved by Quality Control, including those approved after rework")
     c4.caption(f"FPY: {_fmt(k['FPY (%)'], ' %')} ({k['First-pass cylinders']} of {k['Inspected cylinders']} "
-               f"cylinders approved the first time)")
+               f"cylinders without defect at first inspection) · defective cylinders: "
+               f"{k['Defective cylinders (all inspections)']}")
 
     st.subheader("Orders – on-time delivery and lead time")
     if result['orders']:
@@ -394,7 +439,9 @@ def production_trajectory_page():
         st.caption("No customer orders yet.")
 
     st.subheader("Cycle time per workstation")
-    for station in ('WS1', 'WS2'):
+    st.markdown(f"**WS1 total (WS1.1 + WS1.2)** – average per order: {_fmt(k['WS1 CT per order avg (s)'], ' s')} · "
+                f"average per cylinder: {_fmt(k['WS1 CT per cylinder avg (s)'], ' s')}")
+    for station in ('WS1.1', 'WS1.2', 'WS2'):
         st.markdown(f"**{station}** – average per order: {_fmt(k[f'{station} CT per order avg (s)'], ' s')} · "
                     f"average per cylinder: {_fmt(k[f'{station} CT per cylinder avg (s)'], ' s')} · "
                     f"orders finished: {k[f'{station} orders finished']}")
